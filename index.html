@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Зимний город — неспешная прогулка</title>
+<meta name="description" content="Уютная 3D-прогулка по заснеженному городку. Медленный шаг, тёплые окна, снег и 3D-звук. Играется в браузере на телефоне.">
+<meta name="theme-color" content="#101827">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="./assets/icons/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Зимний город">
+<style>
+  :root{
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+    --ink:#f3f7ff;
+    --warm:#ffca8a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{
+    margin:0;height:100%;overflow:hidden;background:#0e1522;color:var(--ink);
+    font-family:"Segoe UI",system-ui,-apple-system,"Trebuchet MS",sans-serif;
+    touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;
+  }
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+
+  /* ---------------- HUD ---------------- */
+  #hud{
+    position:fixed;top:0;left:0;right:0;z-index:5;pointer-events:none;
+    display:flex;justify-content:space-between;align-items:flex-start;
+    padding:calc(var(--safe-t) + 12px) calc(var(--safe-r) + 14px) 0 calc(var(--safe-l) + 14px);
+    opacity:0;transition:opacity .4s ease;
+  }
+  #hud.on{opacity:1}
+  .pill{
+    display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;
+    background:rgba(12,20,34,.42);border:1px solid rgba(210,230,255,.18);
+    backdrop-filter:blur(9px);font-size:13px;letter-spacing:.08em;text-transform:uppercase;
+  }
+  .pill b{color:var(--warm);font-size:15px;letter-spacing:.02em}
+  #counter::before{content:"✦";color:var(--warm);margin-right:2px}
+  #buttons{display:flex;gap:8px;pointer-events:auto}
+  .icon-btn{
+    width:42px;height:42px;border-radius:50%;font-size:16px;line-height:1;padding:0;
+    display:grid;place-items:center;cursor:pointer;color:var(--ink);
+    background:rgba(12,20,34,.42);border:1px solid rgba(210,230,255,.18);backdrop-filter:blur(9px);
+  }
+  .icon-btn:active{transform:scale(.94)}
+
+  /* ---------------- hint ---------------- */
+  #hint{
+    position:fixed;left:50%;bottom:calc(var(--safe-b) + 96px);transform:translate(-50%,10px);
+    z-index:6;padding:10px 16px;border-radius:999px;font-size:12.5px;line-height:1.35;
+    text-align:center;max-width:86vw;background:rgba(10,17,30,.55);
+    border:1px solid rgba(210,230,255,.16);color:rgba(243,247,255,.82);
+    opacity:0;transition:opacity .6s ease, transform .6s ease;pointer-events:none;
+  }
+  #hint.on{opacity:1;transform:translate(-50%,0)}
+
+  /* ---------------- touch stick ---------------- */
+  #stick{
+    position:fixed;width:108px;height:108px;margin:-54px 0 0 -54px;border-radius:50%;
+    border:1px solid rgba(210,230,255,.22);background:rgba(12,20,34,.22);
+    z-index:6;pointer-events:none;opacity:0;transition:opacity .2s ease;
+  }
+  #stick.on{opacity:1}
+  #stickKnob{
+    position:absolute;left:50%;top:50%;width:46px;height:46px;border-radius:50%;
+    transform:translate(-50%,-50%);background:rgba(233,243,255,.5);
+    box-shadow:0 0 24px rgba(180,215,255,.45);
+  }
+
+  /* ---------------- prompt ---------------- */
+  #prompt{
+    position:fixed;left:50%;bottom:calc(var(--safe-b) + 26px);transform:translate(-50%,16px);
+    z-index:7;opacity:0;pointer-events:none;transition:opacity .3s ease, transform .3s ease;
+    width:min(94vw,420px);
+  }
+  #prompt.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  #promptBtn{
+    width:100%;padding:16px 18px;border-radius:16px;border:1px solid rgba(255,214,160,.5);
+    background:linear-gradient(180deg, rgba(255,226,180,.96), rgba(255,187,110,.96));
+    color:#2a1a06;font:inherit;font-weight:700;font-size:15.5px;cursor:pointer;
+    box-shadow:0 12px 34px rgba(255,150,60,.28);letter-spacing:.01em;
+  }
+  #promptBtn:active{transform:translateY(1px)}
+
+  /* ---------------- overlays ---------------- */
+  #overlay{
+    position:fixed;inset:0;z-index:10;display:grid;place-items:center;
+    padding:calc(var(--safe-t) + 18px) 20px calc(var(--safe-b) + 20px);
+    background:radial-gradient(circle at 50% 34%, rgba(14,22,38,.18), rgba(8,13,22,.78) 70%, rgba(6,10,17,.94));
+    backdrop-filter:blur(4px);transition:opacity .45s ease;
+  }
+  #overlay.hide{opacity:0;pointer-events:none}
+  .card{
+    width:min(440px,100%);text-align:center;padding:28px 22px 24px;border-radius:24px;
+    background:rgba(8,13,22,.62);border:1px solid rgba(210,230,255,.14);
+    backdrop-filter:blur(14px);box-shadow:0 30px 80px rgba(0,0,0,.45);
+  }
+  .eyebrow{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:rgba(226,238,255,.5);margin-bottom:14px}
+  h1{
+    margin:0 0 14px;font-size:clamp(30px,10vw,50px);line-height:1.02;font-weight:700;
+    letter-spacing:.01em;
+    background:linear-gradient(180deg,#ffffff 12%,#d9e8ff 46%,#ffc98a 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 8px 30px rgba(255,170,90,.16));
+  }
+  h2{margin:0 0 10px;font-size:clamp(22px,6.6vw,30px);font-weight:700;letter-spacing:.01em}
+  .lead{margin:0 auto 22px;max-width:340px;font-size:15px;line-height:1.6;color:rgba(232,241,255,.76)}
+  .btn{
+    display:block;width:100%;padding:16px 20px;border:0;border-radius:16px;cursor:pointer;
+    font:inherit;font-weight:700;font-size:16.5px;color:#241606;
+    background:linear-gradient(180deg,#ffe7bd,#ffc07a);
+    box-shadow:0 14px 36px rgba(255,165,80,.24), inset 0 -2px 0 rgba(140,80,20,.22);
+    transition:transform .12s ease, opacity .2s;
+  }
+  .btn:active{transform:translateY(2px)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .btn.ghost{
+    margin-top:10px;background:rgba(255,255,255,.07);color:var(--ink);
+    border:1px solid rgba(210,230,255,.2);box-shadow:none;font-size:15px;padding:13px;
+  }
+  .tiny{margin-top:16px;font-size:12px;line-height:1.6;color:rgba(226,238,255,.42)}
+  .hidden{display:none !important}
+  .note-body{
+    text-align:left;margin:0 0 20px;font-size:15.5px;line-height:1.68;color:rgba(238,245,255,.86);
+    padding:18px 18px;border-radius:16px;background:rgba(255,255,255,.05);
+    border:1px solid rgba(210,230,255,.14);
+  }
+
+  /* ---------------- loading ---------------- */
+  #loading{
+    position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#0e1522;
+    transition:opacity .7s ease;
+  }
+  #loading.done{opacity:0;pointer-events:none}
+  .load-wrap{width:min(240px,70vw);text-align:center}
+  .load-title{font-size:12px;letter-spacing:.28em;text-transform:uppercase;color:rgba(226,238,255,.55);margin-bottom:14px}
+  .track{height:3px;border-radius:3px;background:rgba(226,238,255,.14);overflow:hidden}
+  #bar{height:100%;width:8%;background:linear-gradient(90deg,#9fc4ff,#ffca8a);transition:width .4s ease}
+
+  .time-row{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:0 0 18px}
+  .chip{
+    flex:1 1 0;min-width:64px;padding:9px 10px;border-radius:12px;cursor:pointer;
+    font:inherit;font-size:12.5px;font-weight:600;color:rgba(232,241,255,.72);
+    background:rgba(255,255,255,.05);border:1px solid rgba(210,230,255,.16);
+    transition:background .18s, color .18s, border-color .18s;
+  }
+  .chip.on{background:rgba(255,202,138,.16);border-color:rgba(255,202,138,.6);color:#ffd9a4}
+  .chip:active{transform:scale(.97)}
+  .row-label{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:rgba(226,238,255,.42);margin-bottom:8px}
+
+  #toast{
+    position:fixed;left:50%;bottom:calc(var(--safe-b) + 90px);transform:translate(-50%,10px);
+    z-index:30;padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;
+    background:rgba(10,17,30,.9);border:1px solid rgba(210,230,255,.18);
+    transition:opacity .3s, transform .3s;pointer-events:none;
+  }
+  #toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="pill"><b id="counter">0 / 6</b> <span>фонарей</span></div>
+  <div id="buttons">
+    <button class="icon-btn" id="sound" aria-label="Звук">🔊</button>
+    <button class="icon-btn" id="pause" aria-label="Пауза">❚❚</button>
+  </div>
+</div>
+
+<div id="hint">Ведите пальцем слева — идти. Справа — смотреть. На компьютере: WASD и мышь.</div>
+<div id="stick"><div id="stickKnob"></div></div>
+<div id="prompt"><button id="promptBtn">Зажечь фонарь</button></div>
+<div id="toast"></div>
+
+<div id="overlay">
+  <div class="card" id="screenStart">
+    <div class="eyebrow">Неспешная прогулка</div>
+    <h1>Зимний<br>город</h1>
+    <p class="lead">Снег идёт с утра. Зажгите шесть фонарей на улице и просто пройдитесь. Спешить некуда.</p>
+    <div class="row-label">Время суток</div>
+    <div class="time-row" id="timeStart">
+      <button class="chip" data-time="morning">Утро</button>
+      <button class="chip" data-time="day">День</button>
+      <button class="chip" data-time="sunset">Закат</button>
+      <button class="chip" data-time="evening">Вечер</button>
+      <button class="chip" data-time="night">Ночь</button>
+    </div>
+    <button class="btn" id="start" disabled>Войти в город</button>
+    <div class="tiny">Наушники сделают прогулку тише и глубже.<br>Модель человека: Quaternius, CC0.</div>
+  </div>
+
+  <div class="card hidden" id="screenPause">
+    <div class="eyebrow">Пауза</div>
+    <h2>Тишина</h2>
+    <p class="lead">Снег подождёт.</p>
+    <div class="row-label">Время суток</div>
+    <div class="time-row" id="timePause">
+      <button class="chip" data-time="morning">Утро</button>
+      <button class="chip" data-time="day">День</button>
+      <button class="chip" data-time="sunset">Закат</button>
+      <button class="chip" data-time="evening">Вечер</button>
+      <button class="chip" data-time="night">Ночь</button>
+    </div>
+    <button class="btn" id="resume">Продолжить</button>
+  </div>
+
+  <div class="card hidden" id="screenNote">
+    <div class="eyebrow">Фонарь зажжён</div>
+    <h2 id="noteTitle">У витрины</h2>
+    <div class="note-body" id="noteText"></div>
+    <button class="btn" id="noteClose">Идти дальше</button>
+  </div>
+
+  <div class="card hidden" id="screenEnd">
+    <div class="eyebrow">Прогулка закончена</div>
+    <h2>Город согрет</h2>
+    <p class="lead" id="endStats">Фонарей: 6</p>
+    <button class="btn" id="again">Пройтись ещё</button>
+    <div class="tiny">Спасибо, что дошли до конца.</div>
+  </div>
+</div>
+
+<div id="loading">
+  <div class="load-wrap">
+    <div class="load-title">Город просыпается</div>
+    <div class="track"><div id="bar"></div></div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
