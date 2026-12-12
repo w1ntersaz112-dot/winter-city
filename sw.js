@@ -1,21 +1,23 @@
 /* Офлайн-кэш «Зимнего города». Файлы отдаются из сети, кэш — запасной. */
-const CACHE = 'winter-city-v1';
+const PREFIX = 'winter-city-' + self.registration.scope + '-';
+const CACHE = PREFIX + 'v4';
 const CORE = [
   './',
   './index.html',
   './manifest.webmanifest',
   './src/main.js',
+  './src/snow.js',
+  './src/ice.js',
+  './src/walker.js',
+  './assets/models/citizen.glb',
+  './vendor/three/examples/jsm/loaders/GLTFLoader.js',
   './src/world.js',
   './src/audio.js',
-  './assets/models/citizen.glb',
-  './assets/models/buildings/museum-light.glb',
-  './assets/models/buildings/cinema-light.glb',
-  './assets/models/buildings/bank-light.glb',
-  './assets/models/buildings/city-block-filler-light.glb',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './vendor/three/build/three.module.js',
-  './vendor/three/examples/jsm/loaders/GLTFLoader.js',
+  './assets/icons/icon-180.png',
+  './assets/icons/icon-maskable-512.png',
   './vendor/three/examples/jsm/utils/BufferGeometryUtils.js'
 ];
 
@@ -23,7 +25,6 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
       .then((cache) => cache.addAll(CORE))
-      .catch(() => {})
       .then(() => self.skipWaiting())
   );
 });
@@ -31,7 +32,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -40,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return;
+  if (url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
 
   event.respondWith(
     fetch(req)

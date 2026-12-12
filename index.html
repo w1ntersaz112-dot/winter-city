@@ -26,9 +26,9 @@
   html,body{
     margin:0;height:100%;overflow:hidden;background:#0e1522;color:var(--ink);
     font-family:"Segoe UI",system-ui,-apple-system,"Trebuchet MS",sans-serif;
-    touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;
+    touch-action:pan-y;overscroll-behavior:none;user-select:none;-webkit-user-select:none;
   }
-  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #c{touch-action:none;position:fixed;inset:0;width:100%;height:100%;display:block}
 
   /* ---------------- HUD ---------------- */
   #hud{
@@ -164,6 +164,46 @@
     transition:opacity .3s, transform .3s;pointer-events:none;
   }
   #toast.on{opacity:1;transform:translate(-50%,0)}
+  #overlay{background:linear-gradient(90deg,#061126f5,#0b172cd6 24%,transparent 67%);backdrop-filter:none;justify-items:start;padding-left:7vw;overflow:auto;touch-action:pan-y}
+  #overlay.hide{visibility:hidden}
+  body:has(#overlay:not(.hide)) :is(#hud,#prompt){visibility:hidden}
+  #prompt:not(.on){visibility:hidden}
+  #screenStart{background:none;box-shadow:none;border:0;text-align:left;backdrop-filter:none;padding:0;width:min(410px,42vw)}
+  .eyebrow{display:flex;align-items:center;gap:12px;color:#ffda99;font-weight:600;letter-spacing:.24em}
+  .eyebrow:before{content:'✳';font-size:23px}
+  h1{font:normal clamp(68px,8vw,123px)/.87 Georgia,serif;letter-spacing:-.055em;color:#fffbef;background:none;margin:24px 0 30px}
+  .lead{margin:0 0 30px;color:#dde6f5;font-size:16px;max-width:315px}
+  .row-label{text-align:left;color:#c5d5ef;margin-bottom:12px}
+  .chip{min-width:0;padding:10px 0;border-radius:8px;font-size:13px;color:#edf4ff;background:#15284588}
+  .chip.on{background:#ffcf852b;border-color:#ffc06d;color:#ffda9d}
+  .btn{border-radius:10px;box-shadow:0 6px 26px #ffae4326;background:#ffd18d;font-weight:600}
+  button:hover{filter:brightness(1.14)}
+  #start{display:flex;justify-content:space-between;align-items:center}
+  #start:after{content:'→';font:24px/1 Georgia}
+  .card{background:#0b182ae8;text-align:left;border-radius:20px;padding:26px;width:min(415px,100%)}
+  #screenPause h2{margin-bottom:20px}
+  #screenPause label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px;font-size:14px;margin:12px 0}
+  input,select{accent-color:#ffc576;font:inherit;cursor:pointer}
+  input{grid-column:span 2;width:100%;margin:0;height:20px;touch-action:none}
+  select{background:#1d304b;color:white;padding:7px;border-radius:8px;border:1px solid #536988}
+  output{color:#ffd18d;font-variant-numeric:tabular-nums}
+  #reset{float:right;background:none;color:#ffd18d;border:0;cursor:pointer;padding:9px 0}
+  #guide{position:absolute;left:50%;transform:translateX(-50%);background:#0815289e;padding:9px 14px;border:1px solid #fff3;border-radius:24px;font-size:14px}
+  #arrow{display:inline-block;font:bold 21px/1 Arial;vertical-align:middle;color:#ffd18d;margin-right:8px}
+  #hud:not(.on){visibility:hidden}
+  #hint{bottom:calc(var(--safe-b) + 32px);width:max-content}
+  @media(max-width:739px){
+    #overlay{background:linear-gradient(0deg,#061126 0%,#061126e6 24%,transparent 78%);padding:24px;align-items:end;justify-items:center}
+    #screenStart{width:min(410px,100%)}
+    h1{font-size:clamp(38px,11vw,60px);margin:10px 0 15px}
+    h1 br{display:none}
+    .lead{font-size:14px;margin-bottom:18px}
+    .eyebrow{font-size:10px;margin-bottom:6px}
+    .pill span{display:none}
+    .card{padding:18px}
+    #overlay:has(#screenPause:not(.hidden)){align-items:start}
+  }
+  @media(max-height:560px){h1{font-size:44px;margin:10px 0} h1 br{display:none}.lead{font-size:14px;margin-bottom:12px}.eyebrow{margin-bottom:4px}}
 </style>
 </head>
 <body>
@@ -171,22 +211,22 @@
 
 <div id="hud">
   <div class="pill"><b id="counter">0 / 6</b> <span>фонарей</span></div>
-  <div id="buttons">
+  <div id="guide" hidden><span id="arrow">↑</span><span id="meters"></span></div><div id="buttons">
     <button class="icon-btn" id="sound" aria-label="Звук">🔊</button>
-    <button class="icon-btn" id="pause" aria-label="Пауза">❚❚</button>
+    <button class="icon-btn" id="pause" aria-label="Пауза и настройки" style="font-size:23px">⚙</button>
   </div>
 </div>
 
-<div id="hint">Ведите пальцем слева — идти. Справа — смотреть. На компьютере: WASD и мышь.</div>
+<div id="hint"></div>
 <div id="stick"><div id="stickKnob"></div></div>
 <div id="prompt"><button id="promptBtn">Зажечь фонарь</button></div>
 <div id="toast"></div>
 
 <div id="overlay">
   <div class="card" id="screenStart">
-    <div class="eyebrow">Неспешная прогулка</div>
-    <h1>Зимний<br>город</h1>
-    <p class="lead">Снег идёт с утра. Зажгите шесть фонарей на улице и просто пройдитесь. Спешить некуда.</p>
+    <div class="eyebrow">Зимняя прогулка</div>
+    <h1>Зимний <br>город</h1>
+    <p class="lead">Зажгите шесть фонарей и узнайте истории заснеженных улиц.</p>
     <div class="row-label">Время суток</div>
     <div class="time-row" id="timeStart">
       <button class="chip" data-time="morning">Утро</button>
@@ -196,13 +236,12 @@
       <button class="chip" data-time="night">Ночь</button>
     </div>
     <button class="btn" id="start" disabled>Войти в город</button>
-    <div class="tiny">Наушники сделают прогулку тише и глубже.<br>Модель человека: Quaternius, CC0.</div>
+
   </div>
 
   <div class="card hidden" id="screenPause">
     <div class="eyebrow">Пауза</div>
-    <h2>Тишина</h2>
-    <p class="lead">Снег подождёт.</p>
+    <button id="reset">Сбросить</button><h2>Настройки</h2>
     <div class="row-label">Время суток</div>
     <div class="time-row" id="timePause">
       <button class="chip" data-time="morning">Утро</button>
@@ -211,6 +250,17 @@
       <button class="chip" data-time="evening">Вечер</button>
       <button class="chip" data-time="night">Ночь</button>
     </div>
+    <label>Графика<select id="quality">
+      <option value="high">Ультра</option>
+      <option value="medium">Баланс</option>
+      <option value="low">Экономия</option>
+    </select></label>
+    <label>Походка<select id="gait"><option value="soft">Осторожный шаг</option><option value="walk">Обычный шаг</option><option value="run">Бег</option></select></label>
+    <label>Скорость<output id="speedValue"></output><input type="range" id="speed" min="0.6" max="1.6" step="0.1" data-unit="×"></label>
+    <label>Угол обзора (FOV)<output id="fovValue"></output><input type="range" id="fov" min="40" max="90" step="1" data-unit="°"></label>
+    <label>Расстояние до героя<output id="distanceValue"></output><input type="range" id="distance" min="2.5" max="7" step="0.1" data-unit=" м"></label>
+    <label>Чувствительность камеры<output id="lookValue"></output><input type="range" id="look" min="0.4" max="2" step="0.1" data-unit="×"></label>
+    <label>Снегопад<output id="snowValue"></output><input type="range" id="snow" min="0" max="100" step="5" data-unit="%"></label>
     <button class="btn" id="resume">Продолжить</button>
   </div>
 

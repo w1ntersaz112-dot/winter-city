@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { makeWalker } from './walker.js';
 import { createWorld } from './world.js';
 import { WinterAudio } from './audio.js';
 
@@ -55,25 +55,9 @@ const audio = new WinterAudio();
 /* ----------------------------- player ---------------------------- */
 const player = {
   root: new THREE.Group(),
-  model: null,
-  mixer: null,
-  actions: {},
-  current: null,
-  headBone: null,
-  chestBone: null,
-  headBase: new THREE.Quaternion(),
-  chestBase: new THREE.Quaternion(),
-  pos: new THREE.Vector3(1.6, 0, 12),
+  pos: new THREE.Vector3(0, 0, 116),
   yaw: Math.PI,
   speed: 0,
-  walkSpeed: 1.3,
-  stepDist: 0,
-  ready: false,
-  lookTimer: 4,
-  lookPhase: 0,
-  lookTarget: 0,
-  lookValue: 0,
-  blinkT: 0,
 };
 player.root.position.copy(player.pos);
 scene.add(player.root);
@@ -85,8 +69,8 @@ const shadowTex = (() => {
   cv.width = cv.height = s;
   const g = cv.getContext('2d');
   const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  gr.addColorStop(0, 'rgba(20,30,50,0.42)');
-  gr.addColorStop(0.55, 'rgba(20,30,50,0.16)');
+  gr.addColorStop(0, 'rgba(12,21,39,0.72)');
+  gr.addColorStop(0.55, 'rgba(12,21,39,0.30)');
   gr.addColorStop(1, 'rgba(20,30,50,0)');
   g.fillStyle = gr;
   g.fillRect(0, 0, s, s);
@@ -95,107 +79,17 @@ const shadowTex = (() => {
   return t;
 })();
 const contact = new THREE.Mesh(
-  new THREE.PlaneGeometry(1.5, 1.5),
+  new THREE.PlaneGeometry(1.28, 1.0),
   new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
 );
 contact.rotation.x = -Math.PI / 2;
 contact.position.y = 0.05;
 scene.add(contact);
 
-// a small fedora, positioned from the head bone every frame
-const headWorld = new THREE.Vector3();
-const headQuat = new THREE.Quaternion();
-
-const loader = new GLTFLoader();
-loader.load(
-  'assets/models/citizen.glb',
-  (gltf) => {
-    const root = gltf.scene;
-    const holder = new THREE.Group();
-    holder.add(root);
-
-    player.mixer = new THREE.AnimationMixer(root);
-    const clips = {};
-    for (const clip of gltf.animations) clips[clip.name.replace(/^.*\|/, '')] = clip;
-    player.clips = clips;
-
-    const idle = clips['Idle_Neutral'] || clips['Idle'] || gltf.animations[0];
-    const walk = clips['Walk'] || gltf.animations[1] || gltf.animations[0];
-    player.actions.idle = player.mixer.clipAction(idle);
-    player.actions.walk = player.mixer.clipAction(walk);
-    player.actions.walk.timeScale = 0.95;
-    player.actions.idle.play();
-    player.current = 'idle';
-
-    // normalise height to 1.8 m
-    player.mixer.update(0.2);
-    root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(root);
-    const size = box.getSize(new THREE.Vector3());
-    const s = 1.8 / size.y;
-    holder.scale.setScalar(s);
-    holder.position.set(0, -box.min.y * s, 0);
-    holder.rotation.y = 0;
-
-    const bones = [];
-    root.traverse((o) => {
-      if (o.isBone) bones.push(o);
-      if (o.isMesh) {
-        o.frustumCulled = false;
-        if (o.material) {
-          o.material.roughness = Math.min(1, (o.material.roughness ?? 0.9) + 0.05);
-          o.material.metalness = 0;
-        }
-      }
-    });
-    const byName = (re) => bones.find((b) => re.test(b.name));
-    player.headBone = byName(/^head$|head/i);
-    player.chestBone = byName(/chest|spine\.00??3|spine_03/i);
-    if (player.headBone) player.headBase.copy(player.headBone.quaternion);
-    if (player.chestBone) player.chestBase.copy(player.chestBone.quaternion);
-
-    player.root.add(holder);
-    player.holder = holder;
-    player.model = root;
-    player.ready = true;
-    addFedora(player.headBone, s);
-    console.log('citizen ready. bones:', bones.length,
-      '| head:', player.headBone?.name, '| chest:', player.chestBone?.name,
-      '| clips:', Object.keys(clips).join(','), '| scale:', s.toFixed(3));
-    modelLoaded = true;
-    tryFinish();
-  },
-  (e) => {
-    if (e.total) UI.bar.style.width = Math.round((e.loaded / e.total) * 100) + '%';
-  },
-  (err) => {
-    console.error('citizen load failed', err);
-    // simple stand-in so the walk still works
-    const m = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.28, 1.1, 4, 8),
-      new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.9 })
-    );
-    m.position.y = 0.95;
-    player.root.add(m);
-    player.ready = true;
-    modelLoaded = true;
-    tryFinish();
-  }
-);
-
-const hat = new THREE.Group();
-function addFedora(headBone, scale) {
-  if (!headBone) return;
-  const felt = new THREE.MeshStandardMaterial({ color: 0x22242c, roughness: 0.94 });
-  const band = new THREE.MeshStandardMaterial({ color: 0x141519, roughness: 0.8 });
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.195, 0.016, 18), felt);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.132, 0.14, 16), felt);
-  crown.position.y = 0.077;
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.134, 0.134, 0.035, 16), band);
-  ring.position.y = 0.026;
-  hat.add(brim, crown, ring);
-  hat.scale.setScalar(1);
-  scene.add(hat);
+let animate = () => {};
+function footstep(side) {
+  world.tracks.step(player.pos,player.yaw,side);
+  audio.step(player.pos.x,0,player.pos.z);
 }
 
 /* ----------------------------- input ----------------------------- */
@@ -208,7 +102,13 @@ const input = {
   interacting: false,
 };
 
-const activePointers = new Map();
+function clearInput() {
+  input.keys.clear();
+  input.moveX=input.moveZ=0;
+  input.stickId=input.lookId=null;
+  UI.stick.classList.remove('on');
+}
+addEventListener('blur',clearInput);
 
 function onPointerDown(e) {
   if (state !== 'playing') return;
@@ -225,7 +125,6 @@ function onPointerDown(e) {
     input.lookId = e.pointerId;
     input.lookPrev = { x: e.clientX, y: e.clientY };
   }
-  activePointers.set(e.pointerId, e);
   try { canvas.setPointerCapture?.(e.pointerId); } catch (_) { /* synthetic pointer */ }
 }
 
@@ -244,8 +143,8 @@ function onPointerMove(e) {
     const dx = e.clientX - input.lookPrev.x;
     const dy = e.clientY - input.lookPrev.y;
     input.lookPrev = { x: e.clientX, y: e.clientY };
-    input.yaw -= dx * 0.0042;
-    input.pitch = THREE.MathUtils.clamp(input.pitch + dy * 0.0028, -0.22, 0.6);
+    input.yaw -= dx * 0.0042 * settings.look;
+    input.pitch = THREE.MathUtils.clamp(input.pitch + dy * 0.0028 * settings.look, -0.22, 0.6);
   }
 }
 
@@ -257,7 +156,6 @@ function onPointerUp(e) {
     UI.stick.classList.remove('on');
   }
   if (e.pointerId === input.lookId) input.lookId = null;
-  activePointers.delete(e.pointerId);
 }
 
 canvas.addEventListener('pointerdown', onPointerDown);
@@ -267,6 +165,8 @@ canvas.addEventListener('pointercancel', onPointerUp);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 addEventListener('keydown', (e) => {
+  if (e.repeat || (state !== 'playing' && state !== 'paused')) return;
+  if (state === 'paused' && e.code !== 'Escape') return;
   input.keys.add(e.code);
   if (e.code === 'Escape') { if (state === 'playing') pause(); else if (state === 'paused') resume(); }
   if (e.code === 'KeyF' || e.code === 'KeyE') tryInteract();
@@ -304,7 +204,11 @@ function insideBuilding(x, z, pad = 0.28) {
 }
 
 function updateCamera(dt, snap = false) {
-  const dist = 3.9;
+  if(camera.fov!==settings.fov){
+    camera.fov=settings.fov;
+    camera.updateProjectionMatrix();
+  }
+  const dist = settings.distance;
   camTarget.set(player.pos.x, player.pos.y + 1.35, player.pos.z);
   const cp = Math.cos(input.pitch);
   camDesired.set(
@@ -313,9 +217,9 @@ function updateCamera(dt, snap = false) {
     camTarget.z + Math.cos(input.yaw) * dist * cp
   );
   // keep the camera out of houses: march from the player outwards and stop before a wall
-  let safe = 0.9;
+  let safe = 0.32;
   for (let i = 1; i <= 14; i++) {
-    const d = 0.9 + ((dist - 0.9) * i) / 14;
+    const d = 0.32 + ((dist - 0.32) * i) / 14;
     const px = camTarget.x + Math.sin(input.yaw) * d * cp;
     const pz = camTarget.z + Math.cos(input.yaw) * d * cp;
     if (insideBuilding(px, pz)) break;
@@ -329,7 +233,7 @@ function updateCamera(dt, snap = false) {
     );
   }
   camDesired.y = Math.max(0.75, camDesired.y);
-  const k = snap ? 1 : 1 - Math.exp(-dt * 7.5);
+  const k = snap || safe < dist ? 1 : 1 - Math.exp(-dt * 7.5);
   camActual.lerp(camDesired, k);
   camera.position.copy(camActual);
   camera.lookAt(camTarget.x, camTarget.y + 0.05, camTarget.z);
@@ -339,27 +243,15 @@ function updateCamera(dt, snap = false) {
 let state = 'loading';
 let playTime = 0;
 let bellTimer = 38;
-let activeLantern = null;
-let noteOpen = false;
+
 let frames = 0;
 let fpsAccum = 0;
 let lowFpsStreak = 0;
 
-let modelLoaded = false;
-let worldLoaded = false;
-
-function tryFinish() {
-  if (modelLoaded && worldLoaded) finishLoading();
-}
-
-world.ready.then(() => {
-  worldLoaded = true;
-  tryFinish();
-});
-
 function finishLoading() {
   if (state !== 'loading') return;
   state = 'menu';
+  UI.bar.style.width='100%';
   UI.loading.classList.add('done');
   $('start').disabled = false;
 }
@@ -375,13 +267,16 @@ function startGame() {
   UI.hint.classList.add('on');
   setTimeout(() => UI.hint.classList.remove('on'), 7000);
   input.yaw = 0;
-  input.pitch = 0.12;
+  input.pitch = .075;
   updateCamera(0, true);
+  updateInteractionHint();
 }
 
 function pause() {
   if (state !== 'playing') return;
   state = 'paused';
+  clearInput();
+  UI.hint.classList.remove('on');
   UI.overlay.classList.remove('hide');
   show(UI.screenPause);
   audio.ui(420);
@@ -400,9 +295,8 @@ function show(screen) {
 }
 
 function showNote(lantern) {
-  noteOpen = true;
-  activeLantern = lantern;
   state = 'note';
+  clearInput();
   UI.noteTitle.textContent = lantern.title;
   UI.noteText.textContent = lantern.text;
   UI.overlay.classList.remove('hide');
@@ -410,13 +304,10 @@ function showNote(lantern) {
 }
 
 function closeNote() {
-  noteOpen = false;
   UI.prompt.classList.remove('on');
   if (pendingEnd) {
     pendingEnd = false;
-    UI.overlay.classList.add('hide');
-    setTimeout(finishWalk, 260);
-    state = 'playing';
+    finishWalk();
     return;
   }
   state = 'playing';
@@ -492,13 +383,10 @@ function tryInteract() {
 
 /* ----------------------------- loop ------------------------------ */
 const clock = new THREE.Clock();
-const lookQ = new THREE.Quaternion();
-const upAxis = new THREE.Vector3(0, 1, 0);
-
 function tick() {
   requestAnimationFrame(tick);
   frame(Math.min(0.05, clock.getDelta()), clock.elapsedTime);
-  renderer.render(scene, camera);
+  world.draw(renderer,camera);
 }
 
 function frame(dt, t) {
@@ -520,8 +408,6 @@ function frame(dt, t) {
     updateCamera(dt);
   }
 
-  if (player.mixer) player.mixer.update(state === 'paused' ? 0 : dt);
-  applyProceduralMotion(dt, t);
   updateContactShadow();
   world.update(dt, t, camera, player.pos);
   audio.setListener(camera);
@@ -531,10 +417,11 @@ function frame(dt, t) {
 
 function updateInteractionHint() {
   const { lantern, dist } = nearestLantern();
-  if (lantern && dist < 3.0) {
+  guide(lantern,dist);
+  if (lantern && dist <= 3.0) {
+    UI.hint.classList.remove("on");
     UI.prompt.classList.add('on');
     UI.promptBtn.textContent = `Зажечь фонарь · ${lantern.title}`;
-    activeLantern = lantern;
   } else {
     UI.prompt.classList.remove('on');
   }
@@ -552,112 +439,35 @@ function updatePlayer(dt, t, frozen = false) {
   const len = Math.hypot(dirX, dirZ);
   if (len > 0.001) { dirX /= len; dirZ /= len; }
 
-  const targetSpeed = mag * player.walkSpeed;
-  player.speed += (targetSpeed - player.speed) * Math.min(1, dt * 6);
-  if (player.speed > 0.02 && len > 0.001) {
-    player.pos.x += dirX * player.speed * dt;
-    player.pos.z += dirZ * player.speed * dt;
-    const targetYaw = Math.atan2(dirX, dirZ);
-    let diff = ((targetYaw - player.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-    player.yaw += diff * Math.min(1, dt * 5.5);
-    // footsteps
-    player.stepDist += player.speed * dt;
-    if (player.stepDist > 0.72) {
-      player.stepDist = 0;
-      audio.step(player.pos.x, player.pos.y, player.pos.z);
-    }
+  const gait = input.keys.has('ShiftLeft') || input.keys.has('ShiftRight') ? 'run' : settings.gait;
+  const targetSpeed = mag * settings.speed * ({soft:1.28,walk:2.05,run:4.15})[gait];
+  player.speed += (targetSpeed-player.speed)*(1-Math.exp(-dt*10));
+  const {x,z}=player.pos;
+  if (!frozen && len>.001) {
+    player.pos.x+=dirX*player.speed*dt;
+    player.pos.z+=dirZ*player.speed*dt;
+    const diff=Math.atan2(dirX,dirZ)-player.yaw;
+    player.yaw+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-dt*12));
   }
-  world.resolveCollisions(player.pos, 0.36);
-  player.root.position.set(player.pos.x, player.pos.y, player.pos.z);
-  player.root.rotation.y = player.yaw;
-
-  // animation blend
-  if (player.actions.idle && player.actions.walk) {
-    const wantWalk = player.speed > 0.16;
-    const desired = wantWalk ? 'walk' : 'idle';
-    if (desired !== player.current) {
-      const from = player.actions[player.current];
-      const to = player.actions[desired];
-      to.reset();
-      to.enabled = true;
-      to.setEffectiveWeight(1);
-      to.play();
-      if (from) from.crossFadeTo(to, 0.45, false);
-      player.current = desired;
-    }
-    player.actions.walk.setEffectiveTimeScale(0.82 + Math.min(1, player.speed / player.walkSpeed) * 0.22);
-  }
-}
-
-function applyProceduralMotion(dt, t) {
-  const p = player;
-  if (!p.ready) return;
-
-  // breathing
-  if (p.chestBone) {
-    const breath = Math.sin(t * 1.25) * 0.5 + 0.5;
-    p.chestBone.scale.set(1 + breath * 0.012, 1 + breath * 0.018, 1 + breath * 0.012);
-  }
-
-  // occasional glances left / right
-  if (p.headBone) {
-    p.lookTimer -= dt;
-    if (p.lookTimer <= 0 && p.lookPhase === 0) {
-      const side = Math.random() < 0.5 ? -1 : 1;
-      p.lookTarget = side * (0.32 + Math.random() * 0.34);
-      p.lookPhase = 1;
-      p.lookTimer = 2.6;
-    } else if (p.lookPhase === 1) {
-      p.lookValue += (p.lookTarget - p.lookValue) * Math.min(1, dt * 2.4);
-      if (Math.abs(p.lookTarget - p.lookValue) < 0.02 && p.lookTimer <= 0) {
-        p.lookPhase = 2;
-        p.lookTimer = 1.4 + Math.random() * 1.6;
-      }
-    } else if (p.lookPhase === 2) {
-      if (p.lookTimer <= 0) {
-        p.lookTarget = 0;
-        p.lookPhase = 3;
-      }
-    } else if (p.lookPhase === 3) {
-      p.lookValue += (0 - p.lookValue) * Math.min(1, dt * 2.2);
-      if (Math.abs(p.lookValue) < 0.02) {
-        p.lookPhase = 0;
-        p.lookValue = 0;
-        p.lookTimer = 3.5 + Math.random() * 4.5;
-      }
-    }
-    if (p.lookValue !== 0) {
-      lookQ.setFromAxisAngle(upAxis, p.lookValue);
-      p.headBone.quaternion.copy(p.headBase).premultiply(lookQ);
-    } else {
-      // keep the mixer's own pose
-    }
-  }
-
-  // fedora follows the head bone in world space
-  if (p.headBone && hat.children.length) {
-    p.headBone.getWorldPosition(headWorld);
-    p.headBone.getWorldQuaternion(headQuat);
-    hat.position.set(headWorld.x, headWorld.y + 0.14, headWorld.z);
-    hat.quaternion.slerp(headQuat, 0.6);
-  }
+  world.resolveCollisions(player.pos,.36);
+  player.root.position.copy(player.pos);
+  player.root.rotation.y=player.yaw;
+  animate(dt,Math.hypot(player.pos.x-x,player.pos.z-z),gait,footstep);
 }
 
 function updateContactShadow() {
-  contact.position.set(player.pos.x, 0.05, player.pos.z);
+  contact.position.set(player.pos.x, .013, player.pos.z);
   const h = 1.0 - Math.min(0.4, player.speed * 0.1);
   contact.scale.set(h, h, 1);
 }
 
 let menuAngle = 0;
 function idleCamera(dt) {
-  menuAngle += dt * 0.12;
-  const r = 4.6;
-  const tx = player.pos.x + Math.sin(menuAngle) * r;
-  const tz = player.pos.z + Math.cos(menuAngle) * r;
-  camActual.lerp(new THREE.Vector3(tx, 2.3 + Math.sin(menuAngle * 0.6) * 0.2, tz), 1 - Math.exp(-dt * 2));
-  camera.position.copy(camActual);
-  camera.lookAt(player.pos.x, 1.3, player.pos.z);
+  menuAngle += dt*.19;
+  const narrow=innerWidth<740;
+  if(camera.fov!==56){camera.fov=56;camera.updateProjectionMatrix();}
+  camera.position.set(player.pos.x+.38+.2*Math.sin(menuAngle),1.54+.1*Math.cos(menuAngle),player.pos.z+3.45);
+  camera.lookAt(player.pos.x-(narrow ? .05 : 1.56),narrow ? .45 : 1.35,player.pos.z-.58);
 }
 
 function adaptiveQuality(dt) {
@@ -687,15 +497,19 @@ $('noteClose').addEventListener('click', closeNote);
 $('again').addEventListener('click', () => {
   for (const l of world.lanterns) {
     l.active = false;
+    l.mark.visible = true;
     l.mat.emissiveIntensity = 0.06;
     l.glow.scale.setScalar(1.4);
   }
+  world.tracks.reset();
+  player.speed=0;
+  bellTimer=38;
   playTime = 0;
-  player.pos.set(1.6, 0, 12);
+  player.pos.set(0, 0, 116);
   player.yaw = Math.PI;
   pendingEnd = false;
   updateCounter();
-  $('start').click();
+  startGame();
 });
 UI.sound.addEventListener('click', async () => {
   await audio.init();
@@ -725,13 +539,58 @@ if ('serviceWorker' in navigator) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
+const defaults={quality:isMobile?'medium':'high',fov:56,distance:3.9,look:1,speed:1,gait:'walk',snow:65};
+const settings={...defaults};
+try {
+  const saved=JSON.parse(localStorage.getItem('winter_options'));
+  for(const key of Object.keys(defaults)) {
+    if(saved?.[key]===undefined) continue;
+    const field=$(key);
+    field.value=saved[key];
+    if(field.value!=='') settings[key]=typeof defaults[key]==='string'?field.value:Number(field.value);
+  }
+} catch {}
+function applyOptions(){
+  for(const [key,value] of Object.entries(settings)){
+    $(key).value=value;
+    if(typeof value==='number') $(key+'Value').textContent=value+$(key).dataset.unit;
+  }
+  camera.fov=settings.fov;
+  camera.updateProjectionMatrix();
+  world.setSnow(settings.snow);
+  world.setQuality(renderer,settings.quality);
+  localStorage.setItem('winter_options',JSON.stringify(settings));
+}
+for(const key of Object.keys(defaults)) $(key).oninput=e=>{
+  settings[key]=typeof defaults[key]==='string'?e.target.value:Number(e.target.value);
+  applyOptions();
+};
+$('reset').onclick=()=>{Object.assign(settings,defaults);pickTime('evening');applyOptions()};
+applyOptions();
+UI.hint.textContent=matchMedia('(pointer:coarse)').matches?'Слева — шаги · Справа — обзор':'WASD — идти   ·   Shift — бежать   ·   Тяните мышью для обзора   ·   E — зажечь';
+function guide(l,dist){
+  $('guide').hidden=!l||dist<=3;
+  if(!l)return;
+  $('meters').textContent=Math.round(dist)+' м';
+  const angle=Math.atan2(l.x-player.pos.x,player.pos.z-l.z)+input.yaw;
+  $('arrow').style.transform='rotate('+angle+'rad)';
+}
+
 /* boot */
 UI.counter.textContent = `0 / ${world.lanterns.length}`;
 resize();
 updateCamera(0, true);
 $('start').disabled = true;
 tick();
-setTimeout(() => { if (state === 'loading') finishLoading(); }, 9000);
+makeWalker(player.root,e=>{
+  if(e.total)UI.bar.style.width=Math.round(e.loaded/e.total*95)+'%';
+}).then(update=>{
+  animate=update;
+  requestAnimationFrame(finishLoading);
+}).catch(error=>{
+  console.error(error);
+  document.querySelector('.load-title').textContent='Не удалось загрузить героя. Обновите страницу.';
+});
 
 window.__winter = {
   player, input, world, camera,
@@ -739,6 +598,6 @@ window.__winter = {
   // ручной шаг кадра: полезно, когда вкладка скрыта и requestAnimationFrame спит
   step: (seconds = 0.05, count = 1) => {
     for (let i = 0; i < count; i++) frame(seconds, clock.elapsedTime + i * seconds);
-    renderer.render(scene, camera);
+    world.draw(renderer,camera);
   },
 };
