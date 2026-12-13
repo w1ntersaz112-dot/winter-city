@@ -1,6 +1,6 @@
 /* Офлайн-кэш «Зимнего города». Файлы отдаются из сети, кэш — запасной. */
 const PREFIX = 'winter-city-' + self.registration.scope + '-';
-const CACHE = PREFIX + 'v5';
+const CACHE = PREFIX + 'v6';
 const CORE = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const CORE = [
   './src/snow.js',
   './src/ice.js',
   './src/walker.js',
+  './src/tailoring.js',
   './assets/models/citizen.glb',
   './vendor/three/examples/jsm/loaders/GLTFLoader.js',
   './src/world.js',

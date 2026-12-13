@@ -101,11 +101,17 @@ const input = {
   keys: new Set(),
   stickId: null, stickOrigin: { x: 0, y: 0 },
   lookId: null, lookPrev: { x: 0, y: 0 },
-  interacting: false,
+  sprint: false,
 };
 
+function setSprint(on){
+  input.sprint=on;
+  $('sprint').setAttribute('aria-pressed',String(on));
+}
+$('sprint').onclick=()=>{if(state==='playing')setSprint(!input.sprint);};
 function clearInput() {
   input.keys.clear();
+  setSprint(false);
   input.moveX=input.moveZ=0;
   input.stickId=input.lookId=null;
   UI.stick.classList.remove('on');
@@ -113,6 +119,13 @@ function clearInput() {
 addEventListener('blur',clearInput);
 
 function onPointerDown(e) {
+  if(state==='portrait'){
+    if(input.lookId!==null)return;
+    input.lookId=e.pointerId;
+    input.lookPrev.x=e.clientX;
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   if (state !== 'playing') return;
   const isLeft = e.clientX < innerWidth * 0.5;
   const touch = e.pointerType !== 'mouse';
@@ -131,13 +144,18 @@ function onPointerDown(e) {
 }
 
 function onPointerMove(e) {
+  if(state==='portrait' && input.lookId===e.pointerId){
+    studioYaw+=(e.clientX-input.lookPrev.x)*.012;
+    input.lookPrev.x=e.clientX;
+    return;
+  }
   if (state !== 'playing') return;
   if (e.pointerId === input.stickId) {
     const dx = e.clientX - input.stickOrigin.x;
     const dy = e.clientY - input.stickOrigin.y;
-    const max = 52;
+    const max=THREE.MathUtils.clamp(Math.min(innerWidth,innerHeight)*.135,42,62);
     const len = Math.hypot(dx, dy) || 1;
-    const k = Math.min(1, len / max);
+    const k=THREE.MathUtils.smoothstep(len,5,max);
     input.moveX = (dx / len) * k;
     input.moveZ = -(dy / len) * k;
     UI.stickKnob.style.transform = `translate(calc(-50% + ${(dx / len) * k * 34}px), calc(-50% + ${(dy / len) * k * 34}px))`;
@@ -145,7 +163,8 @@ function onPointerMove(e) {
     const dx = e.clientX - input.lookPrev.x;
     const dy = e.clientY - input.lookPrev.y;
     input.lookPrev = { x: e.clientX, y: e.clientY };
-    input.yaw -= dx * 0.0042 * settings.look;
+    const sensitivity=(e.pointerType==='mouse' ? .0042 : Math.PI/Math.max(390,innerWidth*.9))*settings.look;
+    input.yaw -= dx*sensitivity;
     input.pitch = THREE.MathUtils.clamp(input.pitch + dy * 0.0028 * settings.look, -0.22, 0.6);
   }
 }
@@ -156,6 +175,7 @@ function onPointerUp(e) {
     input.moveX = 0;
     input.moveZ = 0;
     UI.stick.classList.remove('on');
+    setSprint(false);
   }
   if (e.pointerId === input.lookId) input.lookId = null;
 }
@@ -164,9 +184,11 @@ canvas.addEventListener('pointerdown', onPointerDown);
 canvas.addEventListener('pointermove', onPointerMove);
 canvas.addEventListener('pointerup', onPointerUp);
 canvas.addEventListener('pointercancel', onPointerUp);
+canvas.addEventListener('lostpointercapture',onPointerUp);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 addEventListener('keydown', (e) => {
+  if(state==='portrait' && e.code==='Escape'){closePortrait();return;}
   if (e.repeat || (state !== 'playing' && state !== 'paused')) return;
   if (state === 'paused' && e.code !== 'Escape') return;
   input.keys.add(e.code);
@@ -387,8 +409,77 @@ function tryInteract() {
 
 /* ----------------------------- loop ------------------------------ */
 const clock = new THREE.Clock();
+// Reuse the live animated mesh, with separate portrait lighting and framing.
+const studio=new THREE.Scene();
+const studioCamera=new THREE.PerspectiveCamera(33,1,.03,10);
+const backdrop=document.createElement('canvas');
+backdrop.width=backdrop.height=512;
+const brush=backdrop.getContext('2d');
+const gradient=brush.createRadialGradient(256,209,8,256,209,350);
+gradient.addColorStop(0,'#546d87');
+gradient.addColorStop(.58,'#283f59');
+gradient.addColorStop(1,'#0c182b');
+brush.fillStyle=gradient;
+brush.fillRect(0,0,512,512);
+studio.background=new THREE.CanvasTexture(backdrop);
+studio.background.colorSpace=THREE.SRGBColorSpace;
+const studioShadow=contact.clone();
+studioShadow.scale.set(1.25,1.1,1);
+studioShadow.position.set(0,0,0);
+studio.add(studioShadow);
+studio.add(new THREE.HemisphereLight(0xfff4e3,0x8097c4,1.56));
+for(const [color,power,x,y,z] of [[0xffe2c6,2.1,2,4,3],[0xc3deff,3.8,-2,3,-2]]){
+  const light=new THREE.DirectionalLight(color,power);
+  light.position.set(x,y,z);
+  studio.add(light);
+}
+let studioYaw=0,closeUp=false,walker;
+function openPortrait(){
+  if(state!=='paused')return;
+  clearInput();
+  state='portrait';
+  walker=player.root.getObjectByName('Walker');
+  studio.add(walker);
+  studioYaw=-.22;
+  closeUp=false;
+  $('portraitZoom').textContent='Крупный план';
+  UI.overlay.classList.add('hide');
+  UI.hud.classList.remove('on');
+  UI.prompt.classList.remove('on');
+  $('portrait').hidden=false;
+}
+function closePortrait(){
+  clearInput();
+  player.root.add(walker);
+  walker.rotation.y=0;
+  state='paused';
+  $('portrait').hidden=true;
+  UI.overlay.classList.remove('hide');
+  UI.hud.classList.add('on');
+}
+$('inspectOpen').onclick=openPortrait;
+$('portraitBack').onclick=closePortrait;
+$('portraitZoom').onclick=()=>{
+  closeUp=!closeUp;
+  $('portraitZoom').textContent=closeUp?'Во весь рост':'Крупный план';
+};
+function drawPortrait(dt){
+  animate(dt,0,'stroll',footstep);
+  walker.rotation.y=studioYaw;
+  studioCamera.aspect=innerWidth/innerHeight;
+  studioCamera.updateProjectionMatrix();
+  const fit=Math.min(1,studioCamera.aspect/(closeUp ? .66 : .42));
+  studioCamera.position.set(0,closeUp?1.595:1.04,(closeUp?1.16:4.52)/fit);
+  studioCamera.lookAt(0,closeUp?1.579:.88,0);
+  renderer.render(studio,studioCamera);
+}
 function tick(now) {
   requestAnimationFrame(tick);
+  if(state==='portrait'){
+    lastFrame=0;
+    drawPortrait(Math.min(.05,clock.getDelta()));
+    return;
+  }
   if(state==='playing' && lastFrame && now>lastFrame) adaptiveQuality((now-lastFrame)/1000);
   lastFrame=state==='playing'?now:0;
   frame(Math.min(0.05, clock.getDelta()), clock.elapsedTime);
@@ -446,7 +537,7 @@ function updatePlayer(dt, t, frozen = false) {
   const len = Math.hypot(dirX, dirZ);
   if (len > 0.001) { dirX /= len; dirZ /= len; }
 
-  const gait = input.keys.has('ShiftLeft') || input.keys.has('ShiftRight') ? 'run' : settings.gait;
+  const gait = input.sprint || input.keys.has('ShiftLeft') || input.keys.has('ShiftRight') ? 'run' : settings.gait;
   const targetSpeed = mag * settings.speed * ({stroll:1.27,soft:1.28,walk:2.05,run:4.15})[gait];
   player.speed += (targetSpeed-player.speed)*(1-Math.exp(-dt*10));
   const {x,z}=player.pos;
@@ -600,7 +691,7 @@ for(const key of Object.keys(defaults)) $(key).oninput=e=>{
 };
 $('reset').onclick=()=>{Object.assign(settings,defaults);pickTime('evening');applyOptions()};
 applyOptions();
-UI.hint.textContent=matchMedia('(pointer:coarse)').matches?'Слева — шаги · Справа — обзор':'WASD — идти   ·   Shift — бежать   ·   Тяните мышью для обзора   ·   E — зажечь';
+UI.hint.textContent=matchMedia('(pointer:coarse)').matches?'Слева — шаги · Справа — обзор · Кнопка — бег':'WASD — идти   ·   Shift — бежать   ·   Тяните мышью для обзора   ·   E — зажечь';
 function guide(l,dist){
   const hide=!l||dist<=3;
   if($('guide').hidden!==hide)$('guide').hidden=hide;

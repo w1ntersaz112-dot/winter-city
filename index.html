@@ -191,6 +191,23 @@
   #guide{position:absolute;left:50%;transform:translateX(-50%);background:#0815289e;padding:9px 14px;border:1px solid #fff3;border-radius:24px;font-size:14px}
   #arrow{display:inline-block;font:bold 21px/1 Arial;vertical-align:middle;color:#ffd18d;margin-right:8px}
   #fpsLabel{position:absolute;top:calc(var(--safe-t) + 60px);left:calc(var(--safe-l) + 15px);font:600 12px monospace;background:#091628ba;color:#fff4d8;border-radius:8px;padding:5px 9px}
+  #inspectOpen{float:right;display:flex;align-items:center;gap:7px;cursor:pointer;background:transparent;border:0;color:#ffda99;font-family:inherit;font-weight:600;font-size:14px;padding:4px 0}
+  #inspectOpen svg{width:18px;height:18px}
+  #portrait:not([hidden]){position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;align-items:center;pointer-events:none;z-index:8;padding:calc(var(--safe-t) + 18px) 18px calc(var(--safe-b) + 18px)}
+  #portrait button,#sprint{pointer-events:auto;touch-action:manipulation}
+  #portrait header{display:flex;align-items:center;gap:12px;width:100%;font-size:17px}
+  #portrait header .icon-btn{font-size:22px}
+  #portrait footer{text-align:center;color:#e5e9f1;font-size:13px;text-shadow:0 1px 5px #061126}
+  #portrait footer span{background:#0b152a99;padding:5px 12px;border-radius:20px;display:inline-block}
+  #portraitZoom{margin:10px auto 0;border-radius:30px;font-family:inherit;font-weight:600;font-size:14px;padding:12px 21px;display:block;color:#112037;background:#ffda99;border:0;cursor:pointer}
+  #sprint{position:fixed;bottom:calc(var(--safe-b) + 94px);right:calc(var(--safe-r) + 19px);width:52px;height:52px;border-radius:50%;display:none}
+  #sprint[aria-pressed=true]{color:#241906;background:#ffd18d}
+  @media(pointer:coarse){#sprint{display:grid} #hud .icon-btn{min-width:44px;min-height:44px}}
+  @media(max-height:500px){
+    #portrait footer{align-self:flex-end} #portrait footer span{display:none}
+    #sprint{bottom:calc(var(--safe-b) + 28px)}
+    #hint{bottom:calc(var(--safe-b) + 9px);padding:6px 10px}
+  }
   #hud:not(.on){visibility:hidden}
   #hint{bottom:calc(var(--safe-b) + 32px);width:max-content}
   @media(max-width:739px){
@@ -211,6 +228,11 @@
 <canvas id="c"></canvas>
 
 <div id="hud">
+  <button id="sprint" class="icon-btn" aria-label="Бег" aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="16" cy="4" r="2"/><path d="M5 11 8 7l5 1-3 6 5 2 1 6M13 8l3 4h4M10 14l-3 5H2"/>
+    </svg>
+  </button>
   <span id="fpsLabel" hidden>— FPS</span>
   <div class="pill"><b id="counter">0 / 6</b> <span>фонарей</span></div>
   <div id="guide" hidden><span id="arrow">↑</span><span id="meters"></span></div><div id="buttons">
@@ -224,6 +246,11 @@
 <div id="prompt"><button id="promptBtn">Зажечь фонарь</button></div>
 <div id="toast"></div>
 
+<section id="portrait" hidden>
+  <header><button class="icon-btn" id="portraitBack" aria-label="Вернуться к настройкам">←</button>Персонаж</header>
+  <footer><span>Проведите в сторону, чтобы повернуть</span>
+    <button id="portraitZoom">Крупный план</button></footer>
+</section>
 <div id="overlay">
   <div class="card" id="screenStart">
     <div class="eyebrow">Зимняя прогулка</div>
@@ -242,6 +269,7 @@
   </div>
 
   <div class="card hidden" id="screenPause">
+    <button id="inspectOpen"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="6" r="3.5"/><path d="M3 18c0-9 14-9 14 0"/></svg>Персонаж →</button>
     <div class="eyebrow">Пауза</div>
     <button id="reset">Сбросить</button><h2>Настройки</h2>
     <div class="row-label">Время суток</div>

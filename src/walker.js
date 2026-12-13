@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { fitRig } from './tailoring.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 function cloth(color,roughness=.85) {
@@ -34,22 +35,23 @@ function dress(model) {
   const head=bone('Head');
   const lathe=(profile,mat)=>{
     const g=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),48);
-    g.scale(.94,1,1.08);
-    return accessory(head,g,mat,0,1.718,.038);
+    g.scale(.83,.88,.98);
+    return accessory(head,g,mat,0,1.727,.038);
   };
   lathe([[0,-.013],[.145,-.013],[.19,-.008],[.193,.001],[.19,.006],[.132,.014],
     [.131,.046],[.116,.122],[.109,.131],[.088,.132],[.068,.107],[0,.099]],black);
   lathe([[.133,.018],[.133,.028],[.127,.059],[.124,.06]],trim);
-  accessory(head,new T.BoxGeometry(.012,.029,.052),black,-.123,1.754,.031);
+  accessory(head,new T.BoxGeometry(.012,.029,.052),black,-.108,1.758,.031);
 
   // The new panels share the original skeleton. Each row blends the spine
   // with the hips, and each side of the hem follows its own thigh.
   const skeleton=new T.Skeleton(['Hips','Abdomen','Torso','Chest','UpperLegL','UpperLegR'].map(bone));
   const rows=[
-    [.615,.235,.182,.061],[.625,.235,.182,.061],[.74,.224,.168,.06],
-    [.865,.208,.151,.06],[.965,.185,.137,.056],[1.04,.162,.13,.051],
-    [1.12,.158,.121,.049],[1.23,.172,.122,.049],[1.34,.192,.129,.047],
-    [1.395,.187,.117,.045],[1.435,.119,.087,.045],[1.46,.096,.073,.043]
+    [.615,.248,.193,.061],[.625,.248,.193,.061],[.74,.239,.181,.06],
+    [.865,.223,.167,.06],[.965,.199,.149,.056],[1.04,.181,.142,.051],
+    [1.12,.177,.138,.049],[1.23,.19,.139,.049],[1.34,.213,.143,.047],
+    [1.395,.223,.135,.045],[1.429,.217,.132,.045],[1.455,.195,.114,.045],
+    [1.47,.157,.102,.043],[1.487,.091,.081,.043]
   ];
   function panel(name,mat,profile,start,end,segments=56) {
     const positions=[],indices=[],uv=[],bones=[],weights=[];
@@ -90,19 +92,47 @@ function dress(model) {
     mesh.bind(skeleton,new T.Matrix4());
     model.add(mesh);
   }
-  panel('Coat',black,rows,.003,2*Math.PI-.003);
-  panel('Belt',trim,[[.986,.184,.141,.055],[1.04,.171,.136,.051]],1.48,4.8);
-  panel('Collar',trim,[[1.383,.179,.124,.044],[1.435,.144,.123,.039],[1.513,.121,.103,.036]],.72,5.56);
+  panel('Coat',black,rows,0,2*Math.PI);
+  // Fit shirt and folded lapels to the chest surface instead of floating
+  // rigid accessories above the front of the coat.
+  function inset(name,material,sections){
+    const points=[],uv=[],triangles=[];
+    const width=10;
+    for(const [j,[y,left,right,z]] of sections.entries()){
+      for(let i=0;i<=width;i++){
+        const t=i/width,x=T.MathUtils.lerp(left,right,t);
+        points.push(x,y,z-1.6*x*x+.002*Math.sin(t*Math.PI));
+        uv.push(t,y);
+        const b=j*(width+1)+i,a=b-width-1;
+        if(i&&j)triangles.push(a-1,a,b,b,b-1,a-1);
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    g.setIndex(triangles);
+    g.computeVertexNormals();
+    material.side=T.DoubleSide;
+    accessory(bone('Chest'),g,material,0,0,0).name=name;
+  }
+  inset('Shirt',cloth(0xe4dbce),[[1.27,-.003,.003,.195],[1.345,-.042,.042,.197],
+    [1.4,-.067,.067,.193],[1.45,-.08,.08,.173],[1.474,-.073,.073,.15]]);
+  inset('Tie',cloth(0x731d29),[[1.27,-.002,.002,.2],[1.305,-.018,.018,.202],
+    [1.4,-.011,.011,.201],[1.422,-.02,.02,.194],[1.443,-.015,.015,.182]]);
+  for(const s of [-1,1]){
+    const lapel=[[1.255,.002,.008,.2],[1.345,.035,.086,.206],[1.407,.057,.136,.201],
+      [1.414,.059,.097,.197],[1.424,.062,.123,.192],[1.464,.078,.099,.173]];
+    inset('Lapel',trim,lapel.map(([y,l,r,z])=>s>0?[y,l,r,z]:[y,-r,-l,z]));
+  }
+  panel('Belt',trim,[[.986,.201,.154,.055],[1.04,.19,.15,.051]],1.48,4.8);
+  panel('Collar',trim,[[1.406,.185,.153,.045],[1.453,.158,.147,.039],[1.511,.136,.128,.036],[1.52,.133,.127,.036],[1.523,.124,.119,.036]],.72,5.56);
   panel('Seam',trim,rows.map(([y,w,d,z])=>[y,w,d+.002,z]),3.127,3.156,2);
   for(const s of [-1,1]){
-    for(const [y,z] of [[1.016,-.076],[1.1,.165],[1.21,.167],[1.32,.17]]){
+    for(const [y,z] of [[1.016,-.088],[1.08,.181],[1.17,.184],[1.26,.187]]){
       const button=new T.SphereGeometry(.014,16,10);
       button.scale(1,1,.48);
       accessory(bone(y>1.26?'Chest':y>1.05?'Torso':'Abdomen'),button,horn,s*.079,y,z);
     }
-    const lapel=new T.BoxGeometry(.052,.211,.018);
-    lapel.rotateZ(-s*.36);
-    accessory(bone('Chest'),lapel,trim,s*.061,1.345,.162);
   }
 }
 
@@ -140,10 +170,10 @@ function promenade(scene,source) {
     chest.rotateY(-.066*swing).rotateZ(-.017*shift);
     head.rotateX(-.048).rotateY(.045*swing).rotateZ(-.023*shift);
     // The right elbow stays behind the waist, the left arm trails the stride.
-    aim(right,foreRight,-.101,-.18,-.086+.012*swing);
-    aim(foreRight,handR,.077,-.16,.13-.009*swing);
-    aim(left,foreLeft,.068,-.212,-.032-.086*swing);
-    aim(foreLeft,handL,.012,-.218,.026-.066*Math.cos(a-.56));
+    aim(right,foreRight,-.067,-.254,-.119+.012*swing);
+    aim(foreRight,handR,.087,-.135,.19-.009*swing);
+    aim(left,foreLeft,.046,-.258,-.032-.084*swing);
+    aim(foreLeft,handL,.011,-.248,.026-.066*Math.cos(a-.56));
     times.push(u*source.duration);
     originals.forEach((b,j)=>samples[j].push(...b.quaternion.toArray()));
   }
@@ -167,30 +197,26 @@ export async function makeWalker(root,progress) {
   const mixer=new T.AnimationMixer(gltf.scene);
   const action=name=>mixer.clipAction(gltf.animations.find(c=>c.name.endsWith('|'+name))).play();
   const idle=action('Idle_Neutral'),walk=action('Walk'),run=action('Run');
-  const stroll=mixer.clipAction(promenade(gltf.scene,walk.getClip())).play();
-  walk.weight=run.weight=stroll.weight=0;
+
+  walk.weight=run.weight=0;
   mixer.update(.2);
   model.updateMatrixWorld(true);
   const box=new T.Box3().setFromObject(model,true);
   const scale=1.8/(box.max.y-box.min.y);
   gltf.scene.scale.setScalar(scale);
   gltf.scene.position.y=-box.min.y*scale;
-  const suit=cloth(0x191c24);
-  gltf.scene.traverse(o=>{
-    if(!o.isMesh)return;
-    if(o.material.name==='Suit')o.material=suit;
-    else {
-      o.material.metalness=0;
-      o.material.roughness=o.material.name==='Black' ? .39 : .82;
-    }
-  });
   model.updateMatrixWorld(true);
+  const blink=fitRig(model,cloth);
+  // Sample the arm targets against the adjusted bone lengths, before dressing.
+  const stroll=mixer.clipAction(promenade(gltf.scene,walk.getClip())).play();
+  stroll.weight=0;
   dress(model);
   model.traverse(o=>{
     if(!o.isMesh)return;
     o.castShadow=o.receiveShadow=true;
     o.frustumCulled=false;
   });
+  model.name='Walker';
   root.add(model);
   let phase=0,move=0,sprint=0,style=1;
   walk.paused=run.paused=stroll.paused=true;
@@ -212,5 +238,6 @@ export async function makeWalker(root,progress) {
     // Run starts on the opposite foot in the original GLB.
     run.time=(cycle+.5)%1*run.getClip().duration;
     mixer.update(dt);
+    blink(dt);
   };
 }
