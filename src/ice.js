@@ -7,7 +7,7 @@ export function makeIce(ground, hidden, grain) {
   const focus=new T.Vector3(), projection=new T.Matrix4();
   const uniforms={
     iceView:{value:projection}, iceMap:{value:target.texture},
-    iceNoise:{value:grain}, hasMirror:{value:false}
+    iceNoise:{value:grain}, hasMirror:{value:false},streetGlow:{value:0}
   };
   ground.material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
@@ -20,6 +20,7 @@ export function makeIce(ground, hidden, grain) {
       uniform sampler2D iceMap, iceNoise;
       uniform mat4 iceView;
       uniform bool hasMirror;
+      uniform float streetGlow;
       float grainAt(vec2 uv){return texture2D(iceNoise,uv).r;}
     `+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec2 p=snowPoint.xz;
@@ -47,12 +48,30 @@ export function makeIce(ground, hidden, grain) {
         outgoingLight=mix(outgoingLight,reflection*vec3(.81,.93,1.)+vec3(.025,.037,.055),
           ice*fresnel*(1.-smoothstep(24.,46.,rangeToEye)));
       }
+      // Mobile mode projects the reflected street onto two virtual planes.
+      // No second scene render or texture readback is needed on this path.
+      if(streetGlow>0. && ice>.002 && rangeToEye<42.){
+        vec3 ray=vec3(-eye.x,eye.y,-eye.z);
+        vec2 rough=vec2(crystals-.5,drift-.5);
+        vec2 lamp=p+ray.xz*(4./max(.045,ray.y))+rough*.86;
+        vec2 delta=vec2(abs(lamp.x)-6.8,mod(lamp.y+12.,16.)-8.);
+        float bulb=1./(1.+dot(delta*vec2(1.7,.76),delta*vec2(1.7,.76)));
+        float hit=(9.-sign(ray.x)*p.x)/max(.04,abs(ray.x));
+        vec2 wall=vec2(p.y+ray.z*hit,ray.y*hit)+rough*.53;
+        vec2 pane=abs(fract((wall-vec2(0.,1.54))/vec2(3.55,3.1)+.5)-.5);
+        float windowLight=(1.-smoothstep(.085,.29,max(pane.x,pane.y)))*(1.-smoothstep(5.,9.,wall.y));
+        float strength=ice*(1.-smoothstep(15.,42.,rangeToEye));
+        vec3 bounce=vec3(.16,.255,.39)+vec3(1.,.56,.21)*streetGlow*(bulb*1.7+windowLight*.46);
+        outgoingLight=mix(outgoingLight,bounce,strength*.54);
+      }
       float sparkle=smoothstep(.86,.99,grainAt(p*.227+eye.xz*.006));
       outgoingLight+=sparkle*vec3(.29,.37,.49)*(1.-smoothstep(3.,11.,rangeToEye));
       #include <opaque_fragment>
     `);
   };
-  return (renderer,scene,camera,enabled)=>{
+  return (renderer,scene,camera,quality,lamp)=>{
+    const enabled=quality==='high';
+    uniforms.streetGlow.value=quality==='fluid'?lamp:0;
     uniforms.hasMirror.value=enabled;
     if(!enabled)return;
     const canvas=renderer.domElement;

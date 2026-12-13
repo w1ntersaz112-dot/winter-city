@@ -178,10 +178,12 @@ export function createWorld(scene) {
   moon.shadow.camera.updateProjectionMatrix();
   moon.shadow.normalBias=.023;
   moon.shadow.bias=-.00015;
-  let quality;
+  let quality,shadowTime=-Infinity;
   function setQuality(renderer,next){
     if(quality===next)return;
     quality=next;
+    shadowTime=-Infinity;
+    flakes.setBudget(next==='fluid' ? .72 : next==='low' ? .48 : 1);
     renderer.shadowMap.enabled=moon.castShadow=next!=='low';
     renderer.shadowMap.autoUpdate=false;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -191,8 +193,11 @@ export function createWorld(scene) {
     moon.shadow.mapSize.set(size,size);
   }
   function draw(renderer,camera){
-    renderer.shadowMap.needsUpdate=moon.castShadow;
-    tracks.reflect(renderer,scene,camera,quality==='high');
+    const now=performance.now();
+    const refresh=quality!=='fluid'||now-shadowTime>=1000/40-1;
+    renderer.shadowMap.needsUpdate=moon.castShadow&&refresh;
+    if(refresh)shadowTime=now;
+    tracks.reflect(renderer,scene,camera,quality,curTime.lamp);
     renderer.render(scene,camera);
   }
   const fill = new THREE.DirectionalLight(0xadcbff, 0.7);
@@ -203,17 +208,9 @@ export function createWorld(scene) {
   function barrier(x,z,w,d) {
     colliders.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2});
   }
-  const dot = softDot();
   const signs = new Map();
   function halo(x,y,z,size) {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-      map:dot,color:0xffae51,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false
-    }));
-    sprite.position.set(x,y,z);
-    sprite.scale.setScalar(size);
-    sprite.material.fog=false;
-    scene.add(sprite);
-    glowSprites.push(sprite);
+    glowSprites.push({x,y,z,size});
   }
   function bulb(x,y,z,r=.074) {
     pushCylinder(gold,x,y-r,z,r*.69,r,r*1.86,0xffc356,7);
@@ -486,6 +483,37 @@ export function createWorld(scene) {
   scene.add(new THREE.Mesh(mergeGeometries(gold),lights));
   gold.length=0;
 
+  // One billboard batch for the lamplight and all three illuminated trees.
+  const halos=new THREE.InstancedMesh(new THREE.PlaneGeometry(),new THREE.ShaderMaterial({
+    uniforms:{clock:{value:0},power:{value:1}},
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+    vertexShader:`
+      uniform float clock;
+      varying vec2 offset;
+      varying float strength;
+      void main(){
+        vec4 mv=modelViewMatrix*vec4(instanceMatrix[3].xyz,1.);
+        mv.xy+=position.xy*instanceMatrix[0].x;
+        offset=position.xy*2.;
+        strength=(.42+.05*sin(clock*2.7+instanceMatrix[3].z))*(1.-smoothstep(27.,78.,-mv.z));
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      uniform float power;
+      varying vec2 offset;
+      varying float strength;
+      void main(){
+        float glow=max(0.,1.-length(offset));
+        gl_FragColor=vec4(1.,.37,.043,power*glow*strength);
+        #include <colorspace_fragment>
+      }`
+  }),glowSprites.length);
+  glowSprites.forEach(({x,y,z,size},i)=>{
+    halos.setMatrixAt(i,new THREE.Matrix4().makeScale(size,size,size).setPosition(x,y,z));
+  });
+  scene.add(halos);
+  glowSprites.length=0;
+
   // World-space masonry keeps mortar joints aligned across the gables.
   const masonry=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.93});
   masonry.onBeforeCompile=shader=>{
@@ -509,16 +537,21 @@ export function createWorld(scene) {
   scene.add(buildings);
   walls.length=0;
 
-  // Merge the remaining static geometry.
-  const merged = mergeGeometries(solid, false);
+  // Cull street sections behind the camera and outside the shadow frustum.
+  const blocks=new Map();
+  const townMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88,metalness:.02});
+  for(const geo of solid){
+    const block=Math.floor(geo.attributes.position.getZ(0)/32);
+    if(!blocks.has(block))blocks.set(block,[]);
+    blocks.get(block).push(geo);
+  }
+  for(const list of blocks.values()){
+    const town=new THREE.Mesh(mergeGeometries(list),townMaterial);
+    town.castShadow=town.receiveShadow=true;
+    scene.add(town);
+  }
+  blocks.clear();
   solid.length=0;
-  const town = new THREE.Mesh(
-    merged,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.02 })
-  );
-  town.frustumCulled = false;
-  town.castShadow=town.receiveShadow=true;
-  scene.add(town);
 
   /* ---------------- windows (single draw call) ---------------- */
   const winGeo = new THREE.PlaneGeometry(1.15, 1.5);
@@ -571,7 +604,7 @@ export function createWorld(scene) {
       '#include <color_fragment>',
       '#include <color_fragment>\n diffuseColor.rgb*=.81+.85*smoothstep(37.,85.,altitude);');
   };
-  const mounts = new THREE.Group();
+  const ridges=[];
   for (let m = 0; m < 30; m++) {
     const ang = (m / 30) * Math.PI * 2 + rnd(-0.07, 0.07);
     const rad = rnd(238, 294);
@@ -587,8 +620,10 @@ export function createWorld(scene) {
     peak.position.set(Math.cos(ang) * rad, h / 2 - 16, Math.sin(ang) * rad);
     peak.rotation.y = rnd(0, 3);
     peak.scale.z = rnd(0.7, 1.3);
-    mounts.add(peak);
+    peak.updateMatrix();
+    ridges.push(ridge.applyMatrix4(peak.matrix));
   }
+  const mounts=new THREE.Mesh(mergeGeometries(ridges),mountMat);
   scene.add(mounts);
 
   /* ---------------- snowfall ---------------- */
@@ -701,7 +736,7 @@ export function createWorld(scene) {
   };
   let timeTarget = TIME_PRESETS[START_TIME];
   let timeName = START_TIME;
-  const lampBase = new THREE.Color(0xffa43a);
+
   const _tc = new THREE.Color();
 
   function applyTime() {
@@ -806,11 +841,8 @@ export function createWorld(scene) {
       lampLightB.intensity = lampPower * (1-THREE.MathUtils.smoothstep(dB,58,161));
     }
 
-    const lampK = Math.min(1, curTime.lamp);
-    for (let i = 0; i < glowSprites.length; i++) {
-      glowSprites[i].material.opacity = Math.min(1, (0.42 + Math.sin(t * 2.7 + i * 1.7) * 0.05) * Math.max(0.4, lampK));
-      glowSprites[i].material.color.copy(lampBase);
-    }
+    halos.material.uniforms.clock.value=t;
+    halos.material.uniforms.power.value=THREE.MathUtils.clamp(curTime.lamp,.4,1);
     lerpTime(dt);
   }
 

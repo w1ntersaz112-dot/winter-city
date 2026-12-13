@@ -194,9 +194,12 @@ export function snowfall(scene) {
   }));
   flakes.frustumCulled=false;
   scene.add(flakes);
+  let budget=1,density=65;
+  const refresh=()=>geo.setDrawRange(0,Math.round(density*count*budget/100));
   return {
     color:uniforms.tint.value,
-    density(value){ geo.setDrawRange(0,Math.round(value*count/100)); },
+    setBudget(value){budget=value;refresh();},
+    density(value){density=value;refresh();},
     update(dt){ uniforms.time.value+=dt; uniforms.height.value=document.getElementById('c').height; }
   };
 }

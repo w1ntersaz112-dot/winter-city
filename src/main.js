@@ -34,11 +34,13 @@ const UI = {
 };
 
 /* ------------------------------ setup ---------------------------- */
-const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  || (navigator.maxTouchPoints>1 && matchMedia('(pointer:coarse)').matches);
 const renderer = new THREE.WebGLRenderer({
   canvas, antialias: !isMobile, powerPreference: 'high-performance', alpha: false,
 });
-let pixelRatio = Math.min(devicePixelRatio || 1, isMobile ? 1.6 : 1.75);
+const nativeRatio=Math.min(devicePixelRatio||1,isMobile?2:1.75);
+let pixelRatio=Math.min(nativeRatio,1.65);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -246,7 +248,9 @@ let bellTimer = 38;
 
 let frames = 0;
 let fpsAccum = 0;
-let lowFpsStreak = 0;
+let bestInterval=Infinity,slowWindows=0,fastWindows=0;
+let lastFrame=0;
+const fpsLabel=$('fpsLabel');
 
 function finishLoading() {
   if (state !== 'loading') return;
@@ -383,8 +387,10 @@ function tryInteract() {
 
 /* ----------------------------- loop ------------------------------ */
 const clock = new THREE.Clock();
-function tick() {
+function tick(now) {
   requestAnimationFrame(tick);
+  if(state==='playing' && lastFrame && now>lastFrame) adaptiveQuality((now-lastFrame)/1000);
+  lastFrame=state==='playing'?now:0;
   frame(Math.min(0.05, clock.getDelta()), clock.elapsedTime);
   world.draw(renderer,camera);
 }
@@ -400,7 +406,7 @@ function frame(dt, t) {
       if (bellTimer <= 0) audio.bell(world.bellPos.x, world.bellPos.y, world.bellPos.z);
     }
     updateCamera(dt);
-    adaptiveQuality(dt);
+
   } else if (state === 'menu' || state === 'end') {
     idleCamera(dt);
     updatePlayer(dt, t, true);
@@ -421,7 +427,8 @@ function updateInteractionHint() {
   if (lantern && dist <= 3.0) {
     UI.hint.classList.remove("on");
     UI.prompt.classList.add('on');
-    UI.promptBtn.textContent = `Зажечь фонарь · ${lantern.title}`;
+    const prompt=`Зажечь фонарь · ${lantern.title}`;
+    if(UI.promptBtn.textContent!==prompt) UI.promptBtn.textContent=prompt;
   } else {
     UI.prompt.classList.remove('on');
   }
@@ -440,7 +447,7 @@ function updatePlayer(dt, t, frozen = false) {
   if (len > 0.001) { dirX /= len; dirZ /= len; }
 
   const gait = input.keys.has('ShiftLeft') || input.keys.has('ShiftRight') ? 'run' : settings.gait;
-  const targetSpeed = mag * settings.speed * ({soft:1.28,walk:2.05,run:4.15})[gait];
+  const targetSpeed = mag * settings.speed * ({stroll:1.27,soft:1.28,walk:2.05,run:4.15})[gait];
   player.speed += (targetSpeed-player.speed)*(1-Math.exp(-dt*10));
   const {x,z}=player.pos;
   if (!frozen && len>.001) {
@@ -470,21 +477,32 @@ function idleCamera(dt) {
   camera.lookAt(player.pos.x-(narrow ? .05 : 1.56),narrow ? .45 : 1.35,player.pos.z-.58);
 }
 
+// Measure browser frames, not simulation steps. A 60 Hz device should not
+// sacrifice sharpness endlessly trying to reach 120 frames per second.
 function adaptiveQuality(dt) {
+  if(dt>.3)return;
   frames++;
-  fpsAccum += dt;
-  if (fpsAccum < 2) return;
-  const fps = frames / fpsAccum;
-  frames = 0;
-  fpsAccum = 0;
-  if (fps < 42) {
-    lowFpsStreak++;
-    if (lowFpsStreak >= 2 && pixelRatio > 0.9) {
-      pixelRatio = Math.max(0.85, pixelRatio - 0.2);
-      renderer.setPixelRatio(pixelRatio);
-    }
-  } else {
-    lowFpsStreak = 0;
+  fpsAccum+=dt;
+  if(dt>.005)bestInterval=Math.min(bestInterval,dt);
+  if(fpsAccum<1)return;
+  const fps=frames/fpsAccum;
+  frames=fpsAccum=0;
+  fpsLabel.textContent=Math.round(fps)+' FPS';
+  const fluid=settings.quality==='fluid';
+  const target=fluid?(bestInterval<.0098?120:bestInterval<.013?90:60):60;
+  slowWindows=fps<target*.87 ? slowWindows+1 : 0;
+  fastWindows=fps>target*.965 ? fastWindows+1 : 0;
+  let next=pixelRatio;
+  if(slowWindows>=2){
+    next=Math.max(Math.min(nativeRatio,fluid?1:.85),pixelRatio-.16);
+    slowWindows=0;
+  } else if(fastWindows>=5){
+    next=Math.min(nativeRatio,pixelRatio+.08);
+    fastWindows=0;
+  }
+  if(next!==pixelRatio){
+    pixelRatio=next;
+    renderer.setPixelRatio(pixelRatio);
   }
 }
 
@@ -539,10 +557,16 @@ if ('serviceWorker' in navigator) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
-const defaults={quality:isMobile?'medium':'high',fov:56,distance:3.9,look:1,speed:1,gait:'walk',snow:65};
+const defaults={quality:isMobile?'fluid':'high',meter:'off',fov:56,distance:3.15,look:1,speed:1,gait:'stroll',snow:65};
 const settings={...defaults};
 try {
   const saved=JSON.parse(localStorage.getItem('winter_options'));
+  // v4 wrote defaults even if the player never opened settings.
+  if(saved && saved.meter===undefined){
+    if(saved.gait==='walk')saved.gait=defaults.gait;
+    if(saved.distance===3.9)saved.distance=defaults.distance;
+    if(isMobile && saved.quality==='medium')saved.quality=defaults.quality;
+  }
   for(const key of Object.keys(defaults)) {
     if(saved?.[key]===undefined) continue;
     const field=$(key);
@@ -550,6 +574,7 @@ try {
     if(field.value!=='') settings[key]=typeof defaults[key]==='string'?field.value:Number(field.value);
   }
 } catch {}
+let appliedQuality;
 function applyOptions(){
   for(const [key,value] of Object.entries(settings)){
     $(key).value=value;
@@ -558,7 +583,15 @@ function applyOptions(){
   camera.fov=settings.fov;
   camera.updateProjectionMatrix();
   world.setSnow(settings.snow);
-  world.setQuality(renderer,settings.quality);
+  if(appliedQuality!==settings.quality){
+    appliedQuality=settings.quality;
+    world.setQuality(renderer,settings.quality);
+    frames=fpsAccum=slowWindows=fastWindows=0;
+    bestInterval=Infinity;
+    pixelRatio=Math.min(nativeRatio,settings.quality==='fluid'?1.65:nativeRatio);
+    renderer.setPixelRatio(pixelRatio);
+  }
+  fpsLabel.hidden=settings.meter==='off';
   localStorage.setItem('winter_options',JSON.stringify(settings));
 }
 for(const key of Object.keys(defaults)) $(key).oninput=e=>{
@@ -569,11 +602,13 @@ $('reset').onclick=()=>{Object.assign(settings,defaults);pickTime('evening');app
 applyOptions();
 UI.hint.textContent=matchMedia('(pointer:coarse)').matches?'Слева — шаги · Справа — обзор':'WASD — идти   ·   Shift — бежать   ·   Тяните мышью для обзора   ·   E — зажечь';
 function guide(l,dist){
-  $('guide').hidden=!l||dist<=3;
+  const hide=!l||dist<=3;
+  if($('guide').hidden!==hide)$('guide').hidden=hide;
   if(!l)return;
-  $('meters').textContent=Math.round(dist)+' м';
+  const label=Math.round(dist)+' м';
+  if($('meters').textContent!==label)$('meters').textContent=label;
   const angle=Math.atan2(l.x-player.pos.x,player.pos.z-l.z)+input.yaw;
-  $('arrow').style.transform='rotate('+angle+'rad)';
+  $('arrow').style.transform='rotate('+Math.round(angle*180/Math.PI)+'deg)';
 }
 
 /* boot */

@@ -106,6 +106,60 @@ function dress(model) {
   }
 }
 
+// Bake a variation of the original walk once, in model space. Keeping the
+// existing foot and knee tracks preserves heel contact and the coat weights.
+function promenade(scene,source) {
+  const clip=source.clone();
+  clip.name='Promenade';
+  const names=['Torso','Chest','Head','UpperArmL','LowerArmL','UpperArmR','LowerArmR'];
+  const clone=scene.clone();
+  const sampler=new T.AnimationMixer(clone);
+  sampler.clipAction(source).play();
+  const times=[],samples=names.map(()=>[]);
+  const dir=new T.Vector3(),axis=new T.Vector3(),q=new T.Quaternion(),parentQ=new T.Quaternion();
+  function aim(bone,child,x,y,z) {
+    // Match a measured limb direction without losing the source twist.
+    bone.parent.getWorldQuaternion(parentQ).invert();
+    dir.set(x,y,z).normalize().applyQuaternion(parentQ);
+    axis.copy(child.position).normalize().applyQuaternion(bone.quaternion);
+    bone.quaternion.premultiply(q.setFromUnitVectors(axis,dir));
+  }
+  const originals=names.map(name=>clone.getObjectByName(name));
+  const [torso,chest,head,left,foreLeft,right,foreRight]=originals;
+  const handL=clone.getObjectByName('WristL'),handR=clone.getObjectByName('WristR');
+  const pose=originals.map(b=>b.quaternion.clone());
+  for(let i=0;i<60;i++){
+    const u=i/60;
+    // Restore pre-offset rotations even for constant animation tracks.
+    originals.forEach((b,j)=>b.quaternion.copy(pose[j]));
+    sampler.setTime(u*source.duration);
+    originals.forEach((b,j)=>pose[j].copy(b.quaternion));
+    const a=2*Math.PI*u;
+    const swing=Math.cos(a-.24),shift=Math.sin(a-.45);
+    torso.rotateX(.062).rotateZ(.038*shift);
+    chest.rotateY(-.066*swing).rotateZ(-.017*shift);
+    head.rotateX(-.048).rotateY(.045*swing).rotateZ(-.023*shift);
+    // The right elbow stays behind the waist, the left arm trails the stride.
+    aim(right,foreRight,-.101,-.18,-.086+.012*swing);
+    aim(foreRight,handR,.077,-.16,.13-.009*swing);
+    aim(left,foreLeft,.068,-.212,-.032-.086*swing);
+    aim(foreLeft,handL,.012,-.218,.026-.066*Math.cos(a-.56));
+    times.push(u*source.duration);
+    originals.forEach((b,j)=>samples[j].push(...b.quaternion.toArray()));
+  }
+  times.push(source.duration);
+  clip.tracks=clip.tracks.filter(track=>!names.some(name=>track.name===name+'.quaternion'));
+  samples.forEach((values,j)=>{
+    values.push(...values.slice(0,4));
+    clip.tracks.push(new T.QuaternionKeyframeTrack(names[j]+'.quaternion',times,values));
+  });
+  sampler.stopAllAction();
+  sampler.uncacheRoot(clone);
+  return clip;
+}
+
+
+
 export async function makeWalker(root,progress) {
   const gltf=await new GLTFLoader().loadAsync('./assets/models/citizen.glb',progress);
   const model=new T.Group();
@@ -113,7 +167,8 @@ export async function makeWalker(root,progress) {
   const mixer=new T.AnimationMixer(gltf.scene);
   const action=name=>mixer.clipAction(gltf.animations.find(c=>c.name.endsWith('|'+name))).play();
   const idle=action('Idle_Neutral'),walk=action('Walk'),run=action('Run');
-  walk.weight=run.weight=0;
+  const stroll=mixer.clipAction(promenade(gltf.scene,walk.getClip())).play();
+  walk.weight=run.weight=stroll.weight=0;
   mixer.update(.2);
   model.updateMatrixWorld(true);
   const box=new T.Box3().setFromObject(model,true);
@@ -137,19 +192,25 @@ export async function makeWalker(root,progress) {
     o.frustumCulled=false;
   });
   root.add(model);
-  let phase=0,move=0,sprint=0;
-  walk.paused=run.paused=true;
+  let phase=0,move=0,sprint=0,style=1;
+  walk.paused=run.paused=stroll.paused=true;
   return (dt,distance,gait,step)=>{
     const k=1-Math.exp(-dt*12);
-    move+=((distance>.0001?1:0)-move)*k;
+    move+=((distance>dt*.015?1:0)-move)*k;
     sprint+=((gait==='run'?1:0)-sprint)*k;
+    style+=((gait==='stroll'?1:0)-style)*k;
     const prev=Math.floor(phase);
-    phase+=distance/((gait==='soft' ? .63 : .77)+sprint*.48);
-    if(Math.floor(phase)!==prev)step(prev%2?1:-1);
+    const stride=gait==='soft'? .63 : .78;
+    phase+=distance/T.MathUtils.lerp(stride,1.25,sprint);
+    if(Math.floor(phase)!==prev)step(prev%2 ? 1 : -1);
     idle.weight=1-move;
-    walk.weight=move*(1-sprint);
+    walk.weight=move*(1-sprint)*(1-style);
+    stroll.weight=move*(1-sprint)*style;
     run.weight=move*sprint;
-    for(const a of [walk,run])a.time=(phase*.5%1)*a.getClip().duration;
+    const cycle=phase*.5;
+    stroll.time=walk.time=cycle%1*walk.getClip().duration;
+    // Run starts on the opposite foot in the original GLB.
+    run.time=(cycle+.5)%1*run.getClip().duration;
     mixer.update(dt);
   };
 }

@@ -1,6 +1,6 @@
 /* Офлайн-кэш «Зимнего города». Файлы отдаются из сети, кэш — запасной. */
 const PREFIX = 'winter-city-' + self.registration.scope + '-';
-const CACHE = PREFIX + 'v4';
+const CACHE = PREFIX + 'v5';
 const CORE = [
   './',
   './index.html',

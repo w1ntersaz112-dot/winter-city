@@ -190,6 +190,7 @@
   #reset{float:right;background:none;color:#ffd18d;border:0;cursor:pointer;padding:9px 0}
   #guide{position:absolute;left:50%;transform:translateX(-50%);background:#0815289e;padding:9px 14px;border:1px solid #fff3;border-radius:24px;font-size:14px}
   #arrow{display:inline-block;font:bold 21px/1 Arial;vertical-align:middle;color:#ffd18d;margin-right:8px}
+  #fpsLabel{position:absolute;top:calc(var(--safe-t) + 60px);left:calc(var(--safe-l) + 15px);font:600 12px monospace;background:#091628ba;color:#fff4d8;border-radius:8px;padding:5px 9px}
   #hud:not(.on){visibility:hidden}
   #hint{bottom:calc(var(--safe-b) + 32px);width:max-content}
   @media(max-width:739px){
@@ -210,6 +211,7 @@
 <canvas id="c"></canvas>
 
 <div id="hud">
+  <span id="fpsLabel" hidden>— FPS</span>
   <div class="pill"><b id="counter">0 / 6</b> <span>фонарей</span></div>
   <div id="guide" hidden><span id="arrow">↑</span><span id="meters"></span></div><div id="buttons">
     <button class="icon-btn" id="sound" aria-label="Звук">🔊</button>
@@ -251,14 +253,16 @@
       <button class="chip" data-time="night">Ночь</button>
     </div>
     <label>Графика<select id="quality">
+      <option value="fluid">До 120 FPS</option>
       <option value="high">Ультра</option>
       <option value="medium">Баланс</option>
       <option value="low">Экономия</option>
     </select></label>
-    <label>Походка<select id="gait"><option value="soft">Осторожный шаг</option><option value="walk">Обычный шаг</option><option value="run">Бег</option></select></label>
+    <label>Счётчик FPS<select id="meter"><option value="off">Выкл.</option><option value="on">Вкл.</option></select></label>
+    <label>Походка<select id="gait"><option value="stroll">Прогулка</option><option value="soft">Осторожный шаг</option><option value="walk">Обычный шаг</option><option value="run">Бег</option></select></label>
     <label>Скорость<output id="speedValue"></output><input type="range" id="speed" min="0.6" max="1.6" step="0.1" data-unit="×"></label>
     <label>Угол обзора (FOV)<output id="fovValue"></output><input type="range" id="fov" min="40" max="90" step="1" data-unit="°"></label>
-    <label>Расстояние до героя<output id="distanceValue"></output><input type="range" id="distance" min="2.5" max="7" step="0.1" data-unit=" м"></label>
+    <label>Расстояние до героя<output id="distanceValue"></output><input type="range" id="distance" min="2.5" max="7" step="0.05" data-unit=" м"></label>
     <label>Чувствительность камеры<output id="lookValue"></output><input type="range" id="look" min="0.4" max="2" step="0.1" data-unit="×"></label>
     <label>Снегопад<output id="snowValue"></output><input type="range" id="snow" min="0" max="100" step="5" data-unit="%"></label>
     <button class="btn" id="resume">Продолжить</button>
